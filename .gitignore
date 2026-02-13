@@ -27,7 +27,15 @@ wheels/
 *.swo
 
 # Action100M output
+action100m_via
 action100m_via/
+
+# Dataset preview
+dataset-preview
+dataset-preview/
+
+# Paper
+paper/
 
 # Jupyter Notebook
 .ipynb_checkpoints/
