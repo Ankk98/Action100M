@@ -12,6 +12,8 @@ action100m_via/
 │   ├── 1.json, 2.json, ... N.json   # VIA3 project files (one per video)
 ├── videos/
 │   ├── 1.mp4, 2.mp4, ... N.mp4      # Downloaded YouTube videos
+├── transcripts/
+│   ├── 1.txt, 2.txt, ... N.txt      # Plain-text transcripts when available in metadata
 ├── raw_annotations/                       # Original Action100M-style annotations per video
 │   ├── 0001_<video_uid>/action100m_raw.json
 │   ├── 0002_<video_uid>/action100m_raw.json
@@ -34,6 +36,9 @@ Each `action100m_raw.json` contains the original Action100M annotation structure
   "nodes": [ ... ]       // full Action100M segment tree with gpt/plm fields
 }
 ```
+
+If a transcript is present in `metadata` (e.g. under `transcript` or `asr_transcript`), the script also writes a
+sidecar plain-text file `transcripts/N.txt` and records its relative path in `index.json` under `transcript_file`.
 
 ---
 

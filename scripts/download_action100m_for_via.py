@@ -242,8 +242,11 @@ def main():
     out_dir = (repo_root / args.output_dir).resolve()
     ann_dir = out_dir / "annotations"
     vid_dir = out_dir / "videos"
+    # Optional per-video transcripts (if present in metadata)
+    tx_dir = out_dir / "transcripts"
     ann_dir.mkdir(parents=True, exist_ok=True)
     vid_dir.mkdir(parents=True, exist_ok=True)
+    tx_dir.mkdir(parents=True, exist_ok=True)
     # Root folder for original Action100M-style annotations (one folder per video)
     raw_root = out_dir / "raw_annotations"
     raw_root.mkdir(parents=True, exist_ok=True)
@@ -255,6 +258,7 @@ def main():
     index = []
     for i, s in enumerate(samples, start=1):
         video_uid = s["video_uid"]
+        metadata = s.get("metadata") or {}
         nodes = s["nodes"]
         video_filename = f"{i}.mp4"
         video_path = vid_dir / video_filename
@@ -273,6 +277,21 @@ def main():
             # 's' already has: {"video_uid", "metadata", "nodes"}
             json.dump(s, f, indent=2, ensure_ascii=False)
 
+        # If a transcript is present in metadata, write it to a sidecar text file.
+        transcript_text = None
+        if isinstance(metadata, dict):
+            for key in ("transcript", "asr_transcript", "asr"):
+                val = metadata.get(key)
+                if isinstance(val, str) and val.strip():
+                    transcript_text = val
+                    break
+        transcript_rel = None
+        if transcript_text:
+            tx_path = tx_dir / f"{i}.txt"
+            with open(tx_path, "w", encoding="utf-8") as f:
+                f.write(transcript_text)
+            transcript_rel = f"transcripts/{i}.txt"
+
         if not args.skip_download:
             if video_path.exists():
                 print(f"  Skip download (exists): {video_path}")
@@ -287,14 +306,17 @@ def main():
         else:
             print(f"  (Skip download; would be {video_path})")
 
-        index.append({
+        index_entry = {
             "index": i,
             "video_uid": video_uid,
             "annotation_file": f"annotations/{i}.json",
             "video_file": f"videos/{video_filename}",
             "raw_annotation_dir": f"raw_annotations/{i:04d}_{video_uid}",
             "raw_annotation_file": f"raw_annotations/{i:04d}_{video_uid}/action100m_raw.json",
-        })
+        }
+        if transcript_rel is not None:
+            index_entry["transcript_file"] = transcript_rel
+        index.append(index_entry)
 
     index_path = out_dir / "index.json"
     with open(index_path, "w", encoding="utf-8") as f:
@@ -304,6 +326,7 @@ def main():
     print("\nDone. Output structure:")
     print(f"  {ann_dir.name}/    - VIA3 project JSONs (one per video)")
     print(f"  {vid_dir.name}/    - Downloaded videos")
+    print(f"  {tx_dir.name}/    - Transcripts (one per video, when available in metadata)")
     print(f"  {raw_root.name}/ - Action100M raw annotations (one per video)")
     print(f"\nSee docs/VIA_ACTION100M_GUIDE.md for usage with VIA.")
 
