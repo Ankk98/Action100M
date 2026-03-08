@@ -4,7 +4,7 @@ Visualize Action100M annotations using the tree timeline from utils/visualize.py
 
 Supports:
   - action100m_via/ layout (after running download_action100m_for_via.py):
-    raw_annotations/000N_<video_uid>/action100m_raw.json
+    raw_annotations/1.json, 2.json, ... N.json
   - Standalone Action100M-style JSON (e.g. data/hySSAAw4t24.json or any path to
     a JSON with "nodes" and optional "video_uid"/"metadata").
 
@@ -16,7 +16,7 @@ Usage:
   python scripts/visualize_action100m_via.py --action100m-via action100m_via --video 1
 
   # Direct path to annotation JSON (action100m raw or any nodes JSON)
-  python scripts/visualize_action100m_via.py --annotation action100m_via/raw_annotations/0001_xxx/action100m_raw.json
+  python scripts/visualize_action100m_via.py --annotation action100m_via/raw_annotations/1.json
   python scripts/visualize_action100m_via.py --annotation data/hySSAAw4t24.json
 
   # Save figure instead of showing
@@ -87,12 +87,16 @@ def find_raw_annotation(action100m_via_dir: Path, video_index: int) -> Path:
         raise FileNotFoundError(
             f"action100m_via dir has no raw_annotations/: {action100m_via_dir}"
         )
-    # Fallback: first folder matching 000N_*
+    # Prefer flat format: raw_annotations/N.json
+    raw_file = raw_root / f"{video_index}.json"
+    if raw_file.is_file():
+        return raw_file
+    # Fallback: legacy subdir format 000N_<video_uid>/action100m_raw.json
     for d in sorted(raw_root.iterdir()):
         if d.is_dir() and d.name.startswith(f"{video_index:04d}_"):
-            raw_file = d / "action100m_raw.json"
-            if raw_file.is_file():
-                return raw_file
+            legacy = d / "action100m_raw.json"
+            if legacy.is_file():
+                return legacy
             break
     raise FileNotFoundError(
         f"No raw annotation for video index {video_index} in {action100m_via_dir}"

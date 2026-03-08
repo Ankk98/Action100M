@@ -14,9 +14,8 @@ action100m_via/
 │   ├── 1.mp4, 2.mp4, ... N.mp4      # Downloaded YouTube videos
 ├── transcripts/
 │   ├── 1.txt, 2.txt, ... N.txt      # Plain-text transcripts when available in metadata
-├── raw_annotations/                       # Original Action100M-style annotations per video
-│   ├── 0001_<video_uid>/action100m_raw.json
-│   ├── 0002_<video_uid>/action100m_raw.json
+├── raw_annotations/
+│   ├── 1.json, 2.json, ... N.json       # Original Action100M-style annotations per video
 │   └── ...
 └── index.json
 ```
@@ -27,7 +26,7 @@ Each `N.json` is a **VIA3 project** containing:
 - One attribute: **"Action (Action100M brief)"** (temporal segment, free text).
 - **Metadata**: one temporal segment per Action100M node that had `gpt` annotations, with `[start_sec, end_sec]` and action label (e.g. "decorate journal spread", "Assemble scrapbook spread").
 
-Each `action100m_raw.json` contains the original Action100M annotation structure:
+Each `raw_annotations/N.json` contains the original Action100M annotation structure:
 
 ```json
 {
@@ -86,9 +85,9 @@ If your VIA-based tool has folder loading, point it at `action100m_via/` (or the
 
 ## Using raw annotations for testing
 
-The `raw_annotations/` folder contains per-video `action100m_raw.json` files that mirror the exact Action100M structure (with `video_uid`, `metadata`, `nodes`). These are useful for:
+The `raw_annotations/` folder contains per-video JSON files (`1.json`, `2.json`, …) that mirror the exact Action100M structure (with `video_uid`, `metadata`, `nodes`). These are useful for:
 
-- Testing an API that should return Action100M-style annotations: you can compare your output against `raw_annotations/000N_<video_uid>/action100m_raw.json`.
+- Testing an API that should return Action100M-style annotations: you can compare your output against `raw_annotations/N.json`.
 - Referencing the original hierarchical tree-of-captions structure outside of VIA.
 
 ---

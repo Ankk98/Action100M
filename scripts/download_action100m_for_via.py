@@ -6,16 +6,20 @@ Uses parquet files in dataset-preview/, downloads YouTube videos with yt-dlp,
 and writes one VIA3-compatible JSON per video so you can load them in VIA (Video
 Image Annotator) for viewing/editing temporal segments.
 
+YouTube captions (manual or auto-generated) are downloaded when present, then
+moved into transcripts/ only (videos/ is left with .mp4 files only; no caption
+duplication).
+
 Output layout:
   out_dir/
     annotations/
       1.json, 2.json, ... N.json
     videos/
       1.mp4, 2.mp4, ... N.mp4
+    transcripts/
+      1.srt, 2.srt, ... (when YT captions are available)
     raw_annotations/
-      0001_<video_uid>/action100m_raw.json
-      0002_<video_uid>/action100m_raw.json
-      ...
+      1.json, 2.json, ... N.json
     index.json
 
 Requirements: pyarrow, yt-dlp (cli)
@@ -30,6 +34,7 @@ import glob
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import time
@@ -179,17 +184,24 @@ def build_via3_project(
 
 
 def download_youtube_video(video_uid: str, out_path: Path) -> bool:
-    """Download a single YouTube video with yt-dlp. Returns True on success."""
+    """Download a single YouTube video with yt-dlp, and captions when available. Returns True on success."""
     url = f"https://www.youtube.com/watch?v={video_uid}"
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    # Output template: exact path for video so subs get same stem (e.g. 1.mp4 -> 1.en.srt)
+    out_tmpl = str(out_path.with_suffix("")) + ".%(ext)s"
     cmd = [
         "yt-dlp",
         "--no-check-certificate",
         "-f", "best[ext=mp4]/best",
-        "--output", str(out_path),
+        "--output", out_tmpl,
         "--no-overwrites",
         "--quiet",
         "--progress",
+        # Download captions when present (manual or auto-generated)
+        "--write-subs",
+        "--write-auto-subs",
+        "--convert-subs", "srt",
+        "--sub-langs", "en,en-US,en-GB,en.*",
         url,
     ]
     try:
@@ -197,6 +209,51 @@ def download_youtube_video(video_uid: str, out_path: Path) -> bool:
         return out_path.is_file()
     except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as e:
         print(f"  yt-dlp failed for {video_uid}: {e}", file=sys.stderr)
+        return False
+
+
+def collect_downloaded_captions(video_path: Path) -> Path | None:
+    """Return path to the first caption file (SRT preferred, then VTT) next to the video (same stem)."""
+    stem = video_path.stem
+    parent = video_path.parent
+    for ext in (".srt", ".vtt"):
+        candidates = sorted(parent.glob(f"{stem}*{ext}"))
+        if candidates:
+            return candidates[0]
+    return None
+
+
+def remove_caption_files_from_dir(video_path: Path) -> None:
+    """Remove all caption files (same stem) from the video directory so only the .mp4 remains."""
+    stem = video_path.stem
+    parent = video_path.parent
+    for ext in ("srt", "vtt"):
+        for p in parent.glob(f"{stem}*.{ext}"):
+            p.unlink(missing_ok=True)
+
+
+def download_youtube_captions_only(video_uid: str, out_path: Path) -> bool:
+    """Download only captions for a YouTube video (e.g. when video already on disk). Returns True if any caption was written."""
+    url = f"https://www.youtube.com/watch?v={video_uid}"
+    out_tmpl = str(out_path.with_suffix("")) + ".%(ext)s"
+    cmd = [
+        "yt-dlp",
+        "--no-check-certificate",
+        "--skip-download",
+        "--write-subs",
+        "--write-auto-subs",
+        "--convert-subs", "srt",
+        "--sub-langs", "en,en-US,en-GB,en.*",
+        "--output", out_tmpl,
+        "--no-overwrites",
+        "--quiet",
+        url,
+    ]
+    try:
+        subprocess.run(cmd, check=True, timeout=300, capture_output=True, text=True)
+        return collect_downloaded_captions(out_path) is not None
+    except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as e:
+        print(f"  yt-dlp captions failed for {video_uid}: {e}", file=sys.stderr)
         return False
 
 
@@ -269,10 +326,8 @@ def main():
         with open(ann_path, "w", encoding="utf-8") as f:
             json.dump(via, f, indent=2, ensure_ascii=False)
         print(f"  Wrote {ann_path} ({len(via['metadata'])} segments)")
-        # Save original Action100M-style annotation for this video
-        raw_dir = raw_root / f"{i:04d}_{video_uid}"
-        raw_dir.mkdir(parents=True, exist_ok=True)
-        raw_path = raw_dir / "action100m_raw.json"
+        # Save original Action100M-style annotation for this video (flat: 1.json, 2.json, ...)
+        raw_path = raw_root / f"{i}.json"
         with open(raw_path, "w", encoding="utf-8") as f:
             # 's' already has: {"video_uid", "metadata", "nodes"}
             json.dump(s, f, indent=2, ensure_ascii=False)
@@ -295,6 +350,12 @@ def main():
         if not args.skip_download:
             if video_path.exists():
                 print(f"  Skip download (exists): {video_path}")
+                ok = True
+                # Still fetch captions from YT when video already on disk
+                cap_path = collect_downloaded_captions(video_path)
+                if cap_path is None:
+                    download_youtube_captions_only(video_uid, video_path)
+                    cap_path = collect_downloaded_captions(video_path)  # reassign after fetch
             else:
                 print(f"  Downloading {video_uid} -> {video_path} ...")
                 ok = download_youtube_video(video_uid, video_path)
@@ -302,6 +363,15 @@ def main():
                     print(f"  Warning: download failed for {video_uid}; annotation saved anyway.")
                 else:
                     print(f"  Saved {video_path}")
+                cap_path = collect_downloaded_captions(video_path)
+            # Move YouTube captions to transcripts/ only (remove from videos/ to avoid duplication)
+            if ok and cap_path is not None:
+                tx_ext = cap_path.suffix  # .srt or .vtt
+                tx_path = tx_dir / f"{i}{tx_ext}"
+                shutil.move(str(cap_path), str(tx_path))
+                transcript_rel = transcript_rel or f"transcripts/{i}{tx_ext}"
+                print(f"  Saved captions -> {tx_path}")
+                remove_caption_files_from_dir(video_path)
             time.sleep(0.5)
         else:
             print(f"  (Skip download; would be {video_path})")
@@ -311,8 +381,7 @@ def main():
             "video_uid": video_uid,
             "annotation_file": f"annotations/{i}.json",
             "video_file": f"videos/{video_filename}",
-            "raw_annotation_dir": f"raw_annotations/{i:04d}_{video_uid}",
-            "raw_annotation_file": f"raw_annotations/{i:04d}_{video_uid}/action100m_raw.json",
+            "raw_annotation_file": f"raw_annotations/{i}.json",
         }
         if transcript_rel is not None:
             index_entry["transcript_file"] = transcript_rel
